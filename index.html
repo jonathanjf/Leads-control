@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Leads</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1a1d23; --mute:#616875; --line:#d9dce2; --accent:#1f5fd0; --warn:#b4400f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111318; --card:#1a1d24; --fg:#e8eaee; --mute:#9aa1ad; --line:#2e333d; --accent:#7ba7f7; --warn:#f0905f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; }
+  [hidden] { display:none !important; }
+  main, header { max-width:1100px; margin:0 auto; padding:0 16px; }
+  header { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:16px; padding-bottom:12px; }
+  h1 { font-size:1.3rem; margin:0 auto 0 0; }
+  h2 { font-size:1.1rem; margin:0 0 12px; }
+  input, select, textarea, button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:9px 11px; min-width:0; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--bg); font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  a { color:var(--accent); }
+  label { display:grid; gap:4px; font-size:.85rem; color:var(--mute); }
+  label > * { color:var(--fg); font-size:1rem; }
+  #login { max-width:340px; margin:15vh auto; display:grid; gap:12px; padding:0 16px; }
+  .error { color:var(--warn); margin:0; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
+  .tile { text-align:left; display:grid; }
+  .tile b { font-size:1.6rem; font-variant-numeric:tabular-nums; }
+  .tile span { color:var(--mute); font-size:.85rem; }
+  .tile[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .filters { display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:8px; margin:12px 0; }
+  #list { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:10px; padding-bottom:32px; }
+  .lead { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; display:grid; gap:6px; align-content:start; overflow-wrap:anywhere; }
+  .lead h3 { margin:0; font-size:1.05rem; }
+  .lead p { margin:0; color:var(--mute); font-size:.9rem; }
+  .lead p.due { color:var(--warn); font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  .row button { margin-left:auto; padding:5px 12px; }
+  dialog { width:min(640px, calc(100vw - 16px)); border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--fg); padding:16px; }
+  dialog::backdrop { background:rgb(0 0 0 / .5); }
+  .form { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .wide { grid-column:1 / -1; }
+  .actions { display:flex; gap:8px; margin-top:14px; }
+  .actions .primary { margin-left:auto; }
+  @media (max-width:640px) {
+    .filters { grid-template-columns:1fr 1fr; }
+    .filters input { grid-column:1 / -1; }
+    .form { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+
+<form id="login" hidden>
+  <h1>Leads</h1>
+  <label>E-mail <input type="email" name="email" autocomplete="username" required></label>
+  <label>Senha <input type="password" name="password" autocomplete="current-password" required></label>
+  <button class="primary">Entrar</button>
+  <p class="error" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <h1>Leads</h1>
+    <button id="csv">Exportar CSV</button>
+    <button id="logout">Sair</button>
+    <button id="new" class="primary">Novo lead</button>
+  </header>
+  <main>
+    <p class="error" id="apperror" role="alert"></p>
+    <div class="tiles" id="tiles"></div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Buscar nome, bairro, telefone..." aria-label="Buscar">
+      <select id="fstatus" aria-label="Status"></select>
+      <select id="fsite" aria-label="Site"></select>
+      <select id="fsetor" aria-label="Setor"></select>
+    </div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<dialog id="dlg">
+  <form id="leadform">
+    <h2></h2>
+    <div class="form">
+      <label class="wide">Nome do negócio * <input name="nome" required pattern=".*\S.*"></label>
+      <label>Setor <input name="setor" list="setores"></label>
+      <label>Cidade <input name="cidade"></label>
+      <label>Bairro <input name="bairro"></label>
+      <label>Endereço <input name="endereco"></label>
+      <label class="wide">Link do Google Maps <input name="maps_url" inputmode="url"></label>
+      <label>WhatsApp (com DDD) <input name="whatsapp" type="tel"></label>
+      <label>Telefone <input name="telefone" type="tel"></label>
+      <label>E-mail <input name="email" type="email"></label>
+      <label>Instagram <input name="instagram" placeholder="@perfil" autocapitalize="off"></label>
+      <label>Já possui site? <select name="site_status"></select></label>
+      <label>Link do site <input name="site_url" inputmode="url"></label>
+      <label>Nota no Maps <input name="nota" type="number" min="0" max="5" step="0.1"></label>
+      <label>Nº de avaliações <input name="avaliacoes" type="number" min="0" step="1"></label>
+      <label>Status <select name="status"></select></label>
+      <label>Valor da proposta (R$) <input name="valor_proposta" type="number" min="0" step="0.01"></label>
+      <label>Último contato <input name="ultimo_contato" type="date"></label>
+      <label>Próximo retorno <input name="proximo_retorno" type="date"></label>
+      <label class="wide">Observações <textarea name="observacoes" rows="3"></textarea></label>
+    </div>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="del">Excluir</button>
+      <button type="button" id="cancel" class="primary" style="background:none;color:inherit;border-color:var(--line)">Cancelar</button>
+      <button class="primary" style="margin-left:0">Salvar</button>
+    </div>
+  </form>
+  <datalist id="setores"></datalist>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="logic.js"></script>
+<script>
+const STATUS = { novo:'Novo', contatado:'Contatado', respondeu:'Respondeu', proposta:'Proposta', fechado:'Fechado', perdido:'Perdido' };
+const SITE = { nao:'Sem site', ruim:'Site ruim', sim:'Tem site' };
+const SETORES = ['Alimentação', 'Beleza e estética', 'Saúde', 'Oficina e automotivo', 'Comércio', 'Construção', 'Educação', 'Serviços', 'Hotelaria', 'Pet'];
+
+const $ = id => document.getElementById(id);
+const login = $('login'), form = $('leadform'), dlg = $('dlg');
+let db, leads = [], editing = null, dueOnly = false;
+
+const today = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso local
+const brl = v => Number(v).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+const brDate = v => v.split('-').reverse().join('/');
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+function options(select, map, all) {
+  const current = select.value;
+  select.replaceChildren(...(all ? [new Option(all, '')] : []), ...Object.entries(map).map(([v, t]) => new Option(t, v)));
+  if (current) select.value = current;
+}
+
+async function load() {
+  const all = [];
+  // O Supabase devolve no máximo 1000 linhas por consulta.
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('leads').select('*').order('created_at', { ascending:false }).order('id').range(from, from + 999);
+    if (error) {
+      $('apperror').textContent = 'Não consegui carregar os leads: ' + error.message;
+      return;
+    }
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  $('apperror').textContent = '';
+  leads = all;
+  render();
+}
+
+function filtered() {
+  const q = $('q').value.trim().toLowerCase();
+  const digits = /^[\d\s()+-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+  return leads.filter(l =>
+    (!$('fstatus').value || l.status === $('fstatus').value) &&
+    (!$('fsite').value || l.site_status === $('fsite').value) &&
+    (!$('fsetor').value || l.setor === $('fsetor').value) &&
+    (!dueOnly || isDue(l, today())) &&
+    (!q
+      || [l.nome, l.setor, l.cidade, l.bairro, l.email, l.instagram, l.observacoes].some(v => v?.toLowerCase().includes(q))
+      || (digits && [l.telefone, l.whatsapp].some(v => phoneKey(v).includes(digits)))));
+}
+
+function tile(label, value, pressed, onclick) {
+  const b = el('button', { className:'tile', type:'button', onclick }, el('b', { textContent:value }), el('span', { textContent:label }));
+  b.setAttribute('aria-pressed', pressed);
+  return b;
+}
+
+function setFilters({ status = '', site = '', due = false }) {
+  $('fstatus').value = status;
+  $('fsite').value = site;
+  $('fsetor').value = '';
+  $('q').value = '';
+  dueOnly = due;
+  render();
+}
+
+function render() {
+  const setores = [...new Set(leads.map(l => l.setor).filter(Boolean))].sort();
+  options($('fsetor'), Object.fromEntries(setores.map(s => [s, s])), 'Todos os setores');
+  $('setores').replaceChildren(...[...new Set([...SETORES, ...setores])].map(s => new Option(s)));
+
+  const st = $('fstatus').value, site = $('fsite').value;
+  const open = leads.filter(l => l.status === 'proposta').reduce((s, l) => s + Number(l.valor_proposta || 0), 0);
+  $('tiles').replaceChildren(
+    tile('Total de leads', leads.length, !st && !site && !dueOnly, () => setFilters({})),
+    tile('Sem site', leads.filter(l => l.site_status === 'nao').length, site === 'nao', () => setFilters({ site:'nao' })),
+    tile('Retornos vencidos ou de hoje', leads.filter(l => isDue(l, today())).length, dueOnly, () => setFilters({ due:true })),
+    tile('Em proposta: ' + brl(open), leads.filter(l => l.status === 'proposta').length, st === 'proposta', () => setFilters({ status:'proposta' })),
+    tile('Fechados', leads.filter(l => l.status === 'fechado').length, st === 'fechado', () => setFilters({ status:'fechado' })),
+  );
+
+  const rows = filtered();
+  $('list').replaceChildren(...rows.map(card));
+  if (!rows.length) {
+    $('list').append(el('p', { textContent: leads.length ? 'Nenhum lead com esses filtros.' : 'Nenhum lead ainda. Clique em "Novo lead".' }));
+  }
+}
+
+function card(l) {
+  const link = (text, href) => href && el('a', { textContent:text, href, target:'_blank', rel:'noopener' });
+  const ig = l.instagram && (/instagram\.com/i.test(l.instagram)
+    ? safeUrl(l.instagram)
+    : 'https://instagram.com/' + encodeURIComponent(l.instagram.trim().replace(/^@/, '')));
+  const info = [l.setor, [l.bairro, l.cidade].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const maps = l.nota != null && `★ ${String(l.nota).replace('.', ',')}${l.avaliacoes != null ? ` (${l.avaliacoes})` : ''}`;
+
+  return el('article', { className:'lead' },
+    el('h3', { textContent:l.nome }),
+    info && el('p', { textContent:info }),
+    el('p', { textContent:[STATUS[l.status], SITE[l.site_status], maps].filter(Boolean).join(' · ') }),
+    l.proximo_retorno && el('p', { className: isDue(l, today()) ? 'due' : '', textContent:'Retorno: ' + brDate(l.proximo_retorno) }),
+    el('div', { className:'row' },
+      link('WhatsApp', waLink(l.whatsapp)),
+      l.telefone && link('Ligar', 'tel:' + l.telefone.replace(/[^\d+]/g, '')),
+      l.email && link('E-mail', 'mailto:' + encodeURIComponent(l.email).replace('%40', '@')),
+      link('Instagram', ig),
+      link('Site', safeUrl(l.site_url)),
+      link('Maps', safeUrl(l.maps_url)),
+      el('button', { type:'button', textContent:'Editar', onclick:() => openForm(l) })));
+}
+
+function openForm(lead) {
+  editing = lead;
+  form.reset();
+  for (const [name, value] of Object.entries(lead || {})) {
+    if (form.elements[name]) form.elements[name].value = value ?? '';
+  }
+  form.querySelector('h2').textContent = lead ? 'Editar lead' : 'Novo lead';
+  form.querySelector('.error').textContent = '';
+  $('del').hidden = !lead;
+  dlg.showModal();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const data = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v.trim() || null]));
+  const dup = findDuplicate({ ...data, id: editing?.id }, leads);
+  if (dup && !confirm(`Já existe um lead com esse telefone: "${dup.nome}". Salvar mesmo assim?`)) return;
+  const button = e.submitter;
+  button.disabled = true;
+  const { error } = editing
+    ? await db.from('leads').update(data).eq('id', editing.id).select().single()
+    : await db.from('leads').insert(data);
+  button.disabled = false;
+  if (error) {
+    form.querySelector('.error').textContent = 'Não salvou: ' + error.message;
+    return;
+  }
+  dlg.close();
+  load();
+};
+
+$('del').onclick = async () => {
+  if (!confirm(`Excluir "${editing.nome}"? Não dá para desfazer.`)) return;
+  const { error } = await db.from('leads').delete().eq('id', editing.id);
+  if (error) {
+    form.querySelector('.error').textContent = 'Não excluiu: ' + error.message;
+    return;
+  }
+  dlg.close();
+  load();
+};
+
+$('cancel').onclick = () => dlg.close();
+$('new').onclick = () => openForm(null);
+$('q').oninput = $('fstatus').onchange = $('fsite').onchange = $('fsetor').onchange = () => render();
+
+$('csv').onclick = () => {
+  const columns = ['nome', 'setor', 'cidade', 'bairro', 'endereco', 'maps_url', 'telefone', 'whatsapp', 'email', 'instagram',
+    'site_status', 'site_url', 'nota', 'avaliacoes', 'status', 'ultimo_contato', 'proximo_retorno', 'valor_proposta', 'observacoes', 'created_at'];
+  const blob = new Blob(['﻿' + toCsv(leads, columns)], { type:'text/csv;charset=utf-8' });
+  const a = el('a', { href:URL.createObjectURL(blob), download:`leads-${today()}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+options($('fstatus'), STATUS, 'Todos os status');
+options($('fsite'), SITE, 'Site: todos');
+options(form.elements.status, STATUS);
+options(form.elements.site_status, SITE);
+
+function start() {
+  const { url, key } = window.CONFIG || {};
+  const error = login.querySelector('.error');
+  login.hidden = false;
+  if (!url || !key) { error.textContent = 'Falta preencher url e key no config.js (veja o README).'; return; }
+  if (!window.supabase) { error.textContent = 'Não carregou a biblioteca do Supabase. Confira a internet.'; return; }
+  db = window.supabase.createClient(url, key);
+
+  login.onsubmit = async e => {
+    e.preventDefault();
+    error.textContent = '';
+    const { error: err } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(login)));
+    if (err) error.textContent = 'Não entrou: ' + err.message;
+  };
+  $('logout').onclick = () => db.auth.signOut();
+
+  let user = null;
+  // Outra pessoa pode ter registrado leads enquanto a aba estava em segundo plano.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && user) load(); });
+  db.auth.onAuthStateChange((_event, session) => {
+    const id = session?.user.id || null;
+    login.hidden = !!id;
+    $('app').hidden = !id;
+    if (id === user) return; // renovação de token não recarrega a lista
+    user = id;
+    login.reset();
+    if (id) setTimeout(load); // fora do callback, senão o supabase-js trava
+    else { leads = []; dlg.close(); $('list').replaceChildren(); $('tiles').replaceChildren(); }
+  });
+}
+start();
+</script>
+</body>
+</html>
