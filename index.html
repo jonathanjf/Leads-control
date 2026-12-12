@@ -44,6 +44,11 @@
   dialog::backdrop { background:rgb(0 0 0 / .5); }
   .form { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .wide { grid-column:1 / -1; }
+  .date { display:flex; gap:6px; }
+  .date > input { flex:1; }
+  .cal { position:relative; display:grid; place-items:center; width:44px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  .cal input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+  .cal:focus-within { outline:2px solid var(--accent); }
   .actions { display:flex; gap:8px; margin-top:14px; }
   .actions .primary { margin-left:auto; }
   @media (max-width:640px) {
@@ -93,18 +98,18 @@
       <label>Bairro <input name="bairro"></label>
       <label>Endereço <input name="endereco"></label>
       <label class="wide">Link do Google Maps <input name="maps_url" inputmode="url"></label>
-      <label>WhatsApp (com DDD) <input name="whatsapp" type="tel"></label>
-      <label>Telefone <input name="telefone" type="tel"></label>
+      <label>WhatsApp (com DDD) <input name="whatsapp" type="tel" data-mask="phone" placeholder="(67) 99999-9999"></label>
+      <label>Telefone <input name="telefone" type="tel" data-mask="phone" placeholder="(67) 3333-4444"></label>
       <label>E-mail <input name="email" type="email"></label>
       <label>Instagram <input name="instagram" placeholder="@perfil" autocapitalize="off"></label>
       <label>Já possui site? <select name="site_status"></select></label>
       <label>Link do site <input name="site_url" inputmode="url"></label>
-      <label>Nota no Maps <input name="nota" type="number" min="0" max="5" step="0.1"></label>
-      <label>Nº de avaliações <input name="avaliacoes" type="number" min="0" step="1"></label>
+      <label>Nota no Maps <input name="nota" inputmode="numeric" data-mask="rating" placeholder="4,5"></label>
+      <label>Nº de avaliações <input name="avaliacoes" inputmode="numeric" data-mask="int"></label>
       <label>Status <select name="status"></select></label>
-      <label>Valor da proposta (R$) <input name="valor_proposta" type="number" min="0" step="0.01"></label>
-      <label>Último contato <input name="ultimo_contato" type="date"></label>
-      <label>Próximo retorno <input name="proximo_retorno" type="date"></label>
+      <label>Valor da proposta (R$) <input name="valor_proposta" inputmode="numeric" data-mask="money" placeholder="R$ 0,00"></label>
+      <label>Último contato <span class="date"><input name="ultimo_contato" inputmode="numeric" data-mask="date" placeholder="dd/mm/aaaa"><span class="cal">📅<input type="date" aria-label="Abrir calendário"></span></span></label>
+      <label>Próximo retorno <span class="date"><input name="proximo_retorno" inputmode="numeric" data-mask="date" placeholder="dd/mm/aaaa"><span class="cal">📅<input type="date" aria-label="Abrir calendário"></span></span></label>
       <label class="wide">Observações <textarea name="observacoes" rows="3"></textarea></label>
     </div>
     <p class="error" role="alert"></p>
@@ -131,7 +136,28 @@ let db, leads = [], editing = null, dueOnly = false;
 
 const today = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso local
 const brl = v => Number(v).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
-const brDate = v => v.split('-').reverse().join('/');
+const MASKS = { phone:maskPhone, money:maskMoney, int:maskInt, rating:maskRating, date:maskDate };
+
+function checkField(input) {
+  const { mask } = input.dataset;
+  const error =
+    mask === 'date' && input.value && !parseDate(input.value) ? 'Data inválida. Use dd/mm/aaaa.' :
+    mask === 'rating' && Number(input.value.replace(',', '.')) > 5 ? 'A nota vai de 0 a 5.' : '';
+  input.setCustomValidity(error);
+}
+
+// Aplica a máscara mantendo o cursor depois do mesmo número de dígitos.
+function applyMask(input) {
+  const before = input.value.slice(0, input.selectionStart).replace(/\D/g, '').length;
+  const atEnd = input.selectionStart === input.value.length;
+  input.value = MASKS[input.dataset.mask](input.value);
+  if (!atEnd && input.dataset.mask !== 'money') {
+    let pos = 0;
+    for (let n = 0; pos < input.value.length && n < before; pos++) if (/\d/.test(input.value[pos])) n++;
+    input.setSelectionRange(pos, pos);
+  }
+  checkField(input);
+}
 
 function el(tag, props, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -224,7 +250,7 @@ function card(l) {
     el('h3', { textContent:l.nome }),
     info && el('p', { textContent:info }),
     el('p', { textContent:[STATUS[l.status], SITE[l.site_status], maps].filter(Boolean).join(' · ') }),
-    l.proximo_retorno && el('p', { className: isDue(l, today()) ? 'due' : '', textContent:'Retorno: ' + brDate(l.proximo_retorno) }),
+    l.proximo_retorno && el('p', { className: isDue(l, today()) ? 'due' : '', textContent:'Retorno: ' + toBrDate(l.proximo_retorno) }),
     el('div', { className:'row' },
       link('WhatsApp', waLink(l.whatsapp)),
       l.telefone && link('Ligar', 'tel:' + l.telefone.replace(/[^\d+]/g, '')),
@@ -239,8 +265,17 @@ function openForm(lead) {
   editing = lead;
   form.reset();
   for (const [name, value] of Object.entries(lead || {})) {
-    if (form.elements[name]) form.elements[name].value = value ?? '';
+    const input = form.elements[name];
+    if (!input) continue;
+    const { mask } = input.dataset;
+    input.value = value == null ? ''
+      : mask === 'date' ? toBrDate(value)
+      : mask === 'money' ? maskMoney(Number(value).toFixed(2))
+      : mask === 'rating' ? Number(value).toFixed(1).replace('.', ',')
+      : mask ? MASKS[mask](String(value))
+      : value;
   }
+  form.querySelectorAll('[data-mask]').forEach(checkField);
   form.querySelector('h2').textContent = lead ? 'Editar lead' : 'Novo lead';
   form.querySelector('.error').textContent = '';
   $('del').hidden = !lead;
@@ -250,6 +285,14 @@ function openForm(lead) {
 form.onsubmit = async e => {
   e.preventDefault();
   const data = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v.trim() || null]));
+  Object.assign(data, {
+    ultimo_contato: parseDate(data.ultimo_contato),
+    proximo_retorno: parseDate(data.proximo_retorno),
+    valor_proposta: parseMoney(data.valor_proposta),
+    nota: data.nota && Number(data.nota.replace(',', '.')),
+    avaliacoes: data.avaliacoes && Number(data.avaliacoes.replace(/\./g, '')),
+    instagram: maskInstagram(data.instagram) || null,
+  });
   const dup = findDuplicate({ ...data, id: editing?.id }, leads);
   if (dup && !confirm(`Já existe um lead com esse telefone: "${dup.nome}". Salvar mesmo assim?`)) return;
   const button = e.submitter;
@@ -277,14 +320,37 @@ $('del').onclick = async () => {
   load();
 };
 
+form.addEventListener('input', e => { if (e.target.dataset.mask) applyMask(e.target); });
+form.elements.instagram.onchange = e => { e.target.value = maskInstagram(e.target.value); };
+
+// O botão de calendário é um <input type="date"> invisível ao lado do campo com máscara.
+for (const picker of form.querySelectorAll('.cal input')) {
+  const text = picker.closest('.date').firstElementChild;
+  picker.onclick = () => {
+    picker.value = parseDate(text.value) || '';
+    try { picker.showPicker(); } catch {} // sem suporte, vale o comportamento nativo
+  };
+  picker.onchange = () => { text.value = toBrDate(picker.value); checkField(text); };
+}
+
 $('cancel').onclick = () => dlg.close();
 $('new').onclick = () => openForm(null);
 $('q').oninput = $('fstatus').onchange = $('fsite').onchange = $('fsetor').onchange = () => render();
 
+// No CSV, datas e decimais no formato que o Excel em português entende.
+const csvRow = l => ({
+  ...l,
+  ultimo_contato: toBrDate(l.ultimo_contato),
+  proximo_retorno: toBrDate(l.proximo_retorno),
+  valor_proposta: l.valor_proposta == null ? '' : Number(l.valor_proposta).toFixed(2).replace('.', ','),
+  nota: l.nota == null ? '' : String(l.nota).replace('.', ','),
+  created_at: new Date(l.created_at).toLocaleDateString('pt-BR'),
+});
+
 $('csv').onclick = () => {
   const columns = ['nome', 'setor', 'cidade', 'bairro', 'endereco', 'maps_url', 'telefone', 'whatsapp', 'email', 'instagram',
     'site_status', 'site_url', 'nota', 'avaliacoes', 'status', 'ultimo_contato', 'proximo_retorno', 'valor_proposta', 'observacoes', 'created_at'];
-  const blob = new Blob(['﻿' + toCsv(leads, columns)], { type:'text/csv;charset=utf-8' });
+  const blob = new Blob(['﻿' + toCsv(leads.map(csvRow), columns)], { type:'text/csv;charset=utf-8' });
   const a = el('a', { href:URL.createObjectURL(blob), download:`leads-${today()}.csv` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
